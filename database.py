@@ -27,21 +27,20 @@ class RoomDatabase:
             )
             """
         )
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_rooms_owner ON rooms(owner_id)")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_rooms_activity ON rooms(last_activity)")
         self.conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_rooms_owner ON rooms(owner_id)"
-        )
-        self.conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_rooms_activity ON rooms(last_activity)"
+            """
+            CREATE TABLE IF NOT EXISTS panels (
+                guild_id INTEGER PRIMARY KEY,
+                channel_id INTEGER NOT NULL,
+                message_id INTEGER NOT NULL
+            )
+            """
         )
         self.conn.commit()
 
-    def add_room(
-        self,
-        channel_id: int,
-        guild_id: int,
-        owner_id: int,
-        room_type: str,
-    ) -> None:
+    def add_room(self, channel_id: int, guild_id: int, owner_id: int, room_type: str) -> None:
         now = time.time()
         self.conn.execute(
             """
@@ -55,8 +54,7 @@ class RoomDatabase:
 
     def get_room(self, channel_id: int) -> Optional[sqlite3.Row]:
         return self.conn.execute(
-            "SELECT * FROM rooms WHERE channel_id = ?",
-            (channel_id,),
+            "SELECT * FROM rooms WHERE channel_id = ?", (channel_id,)
         ).fetchone()
 
     def get_rooms_for_owner(self, guild_id: int, owner_id: int):
@@ -66,9 +64,7 @@ class RoomDatabase:
         ).fetchall()
 
     def get_all_rooms(self):
-        return self.conn.execute(
-            "SELECT * FROM rooms ORDER BY created_at ASC"
-        ).fetchall()
+        return self.conn.execute("SELECT * FROM rooms ORDER BY created_at ASC").fetchall()
 
     def update_activity(self, channel_id: int) -> None:
         self.conn.execute(
@@ -78,11 +74,30 @@ class RoomDatabase:
         self.conn.commit()
 
     def remove_room(self, channel_id: int) -> None:
+        self.conn.execute("DELETE FROM rooms WHERE channel_id = ?", (channel_id,))
+        self.conn.commit()
+
+    def get_panel(self, guild_id: int) -> Optional[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM panels WHERE guild_id = ?", (guild_id,)
+        ).fetchone()
+
+    def set_panel(self, guild_id: int, channel_id: int, message_id: int) -> None:
         self.conn.execute(
-            "DELETE FROM rooms WHERE channel_id = ?",
-            (channel_id,),
+            """
+            INSERT OR REPLACE INTO panels (guild_id, channel_id, message_id)
+            VALUES (?, ?, ?)
+            """,
+            (guild_id, channel_id, message_id),
         )
         self.conn.commit()
+
+    def remove_panel(self, guild_id: int) -> None:
+        self.conn.execute("DELETE FROM panels WHERE guild_id = ?", (guild_id,))
+        self.conn.commit()
+
+    def get_all_panels(self):
+        return self.conn.execute("SELECT * FROM panels ORDER BY guild_id ASC").fetchall()
 
     def close(self) -> None:
         self.conn.close()
