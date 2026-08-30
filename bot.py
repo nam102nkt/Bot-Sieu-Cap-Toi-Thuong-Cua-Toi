@@ -240,6 +240,34 @@ class PrivateRoomBot(commands.Bot):
     async def before_inactivity_loop(self):
         await self.wait_until_ready()
 
+    async def restore_panels(self):
+        """Restore the saved panel message after a bot restart/reconnect."""
+        for row in self.db.get_all_panels():
+            guild = self.get_guild(row["guild_id"])
+            if guild is None:
+                continue
+
+            try:
+                channel = await self.fetch_channel(row["channel_id"])
+                if not isinstance(channel, discord.TextChannel):
+                    self.db.remove_panel(guild.id)
+                    continue
+
+                try:
+                    message = await channel.fetch_message(row["message_id"])
+                    await message.edit(
+                        embed=build_panel_embed(),
+                        view=RoomPanelView(self),
+                    )
+                except discord.NotFound:
+                    message = await channel.send(
+                        embed=build_panel_embed(),
+                        view=RoomPanelView(self),
+                    )
+                    self.db.set_panel(guild.id, channel.id, message.id)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException) as error:
+                print(f"[PANEL] Could not restore panel for guild {guild.id}: {error}")
+
     async def close(self):
         if not self.inactivity_loop.is_done():
             self.inactivity_loop.cancel()
@@ -255,6 +283,7 @@ async def on_ready():
     print(f"[BOT] Logged in as {bot.user} (ID: {bot.user.id})")
     print(f"[BOT] Servers: {len(bot.guilds)}")
     print(f"[BOT] Inactivity timeout: {INACTIVITY_MINUTES} minutes")
+    await bot.restore_panels()
 
 
 @bot.event
@@ -275,12 +304,45 @@ async def on_guild_channel_delete(channel: discord.abc.GuildChannel):
     bot.db.remove_room(channel.id)
 
 
-@bot.tree.command(name="setup", description="Đăng bảng chọn phòng riêng")
+@bot.tree.command(name="setup", description="Đăng hoặc cập nhật bảng chọn phòng riêng")
 @app_commands.checks.has_permissions(manage_guild=True)
 async def setup_command(interaction: discord.Interaction):
-    await interaction.response.send_message(
+    if not isinstance(interaction.channel, discord.TextChannel):
+        await interaction.response.send_message(
+            "❌ Hãy dùng /setup trong một text channel.", ephemeral=True
+        )
+        return
+
+    existing = bot.db.get_panel(interaction.guild_id) if interaction.guild_id else None
+
+    if existing is not None:
+        try:
+            channel = await bot.fetch_channel(existing["channel_id"])
+            if isinstance(channel, discord.TextChannel):
+                try:
+                    message = await channel.fetch_message(existing["message_id"])
+                    await message.edit(
+                        embed=build_panel_embed(),
+                        view=RoomPanelView(bot),
+                    )
+                    await interaction.response.send_message(
+                        f"✅ Đã cập nhật menu tại {channel.mention}.", ephemeral=True
+                    )
+                    return
+                except discord.NotFound:
+                    pass
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            pass
+
+    message = await interaction.channel.send(
         embed=build_panel_embed(),
         view=RoomPanelView(bot),
+    )
+    bot.db.set_panel(interaction.guild_id, interaction.channel.id, message.id)
+
+    await interaction.response.send_message(
+        "✅ Đã tạo menu phòng riêng. Menu này sẽ được giữ lại và tự khôi phục sau khi bot restart.",
+        ephemeral=True,
     )
 
 
