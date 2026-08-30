@@ -41,15 +41,20 @@ class RoomTypeSelect(discord.ui.Select):
         # ("Chọn loại phòng muốn tạo...") ngay sau khi có người chọn — tức là
         # trạng thái mặc định được khôi phục ngay lập tức, không cần đợi tạo
         # phòng xong.
+        #
+        # Log rõ ràng thành công/thất bại ở đây để có thể kiểm tra trong log
+        # Railway xem edit_message() có thật sự chạy được hay không mỗi khi
+        # có người chọn dropdown (KHÔNG phải log lúc tạo phòng xong).
         reset_ok = True
         try:
             await interaction.response.edit_message(
                 embed=build_panel_embed(),
                 view=RoomPanelView(self.manager),
             )
+            print(f"[PANEL] Reset OK sau khi {interaction.user} chọn '{room_type}'.")
         except discord.HTTPException as error:
             reset_ok = False
-            print(f"[ERROR] Could not reset room panel: {error}")
+            print(f"[ERROR] Could not reset room panel (user={interaction.user}, room_type={room_type}): {error}")
 
         # Bước 2: Gửi khung xác nhận riêng (ephemeral) cho đúng người vừa chọn.
         # Nếu bước 1 thất bại thì interaction CHƯA từng được phản hồi lần nào,
