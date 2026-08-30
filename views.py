@@ -35,25 +35,40 @@ class RoomTypeSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction):
         room_type = self.values[0]
 
-        # Dùng chính response của interaction để sửa message gốc.
-        # Đây là cách đáng tin cậy nhất để Discord nhận được component mới
-        # và bỏ trạng thái lựa chọn hiện tại khỏi dropdown.
+        # Bước 1: Sửa lại CHÍNH message chứa dropdown, gắn vào đó 1 view/select
+        # HOÀN TOÀN MỚI (không option nào có default=True). Đây là cách đáng
+        # tin cậy nhất để Discord vẽ lại dropdown về đúng placeholder ban đầu
+        # ("Chọn loại phòng muốn tạo...") ngay sau khi có người chọn — tức là
+        # trạng thái mặc định được khôi phục ngay lập tức, không cần đợi tạo
+        # phòng xong.
+        reset_ok = True
         try:
             await interaction.response.edit_message(
                 embed=build_panel_embed(),
                 view=RoomPanelView(self.manager),
             )
         except discord.HTTPException as error:
+            reset_ok = False
             print(f"[ERROR] Could not reset room panel: {error}")
-            return
 
-        # Sau khi menu chính đã reset, gửi phần xác nhận riêng cho người chọn.
+        # Bước 2: Gửi khung xác nhận riêng (ephemeral) cho đúng người vừa chọn.
+        # Nếu bước 1 thất bại thì interaction CHƯA từng được phản hồi lần nào,
+        # nên phải dùng response.send_message() thay vì followup.send() —
+        # nếu không Discord sẽ báo lỗi và người dùng sẽ thấy tương tác bị
+        # "treo" (Interaction failed) mà không rõ vì sao.
         try:
-            await interaction.followup.send(
-                embed=build_confirm_embed(room_type),
-                view=CreateRoomView(self.manager, room_type),
-                ephemeral=True,
-            )
+            if reset_ok:
+                await interaction.followup.send(
+                    embed=build_confirm_embed(room_type),
+                    view=CreateRoomView(self.manager, room_type),
+                    ephemeral=True,
+                )
+            else:
+                await interaction.response.send_message(
+                    embed=build_confirm_embed(room_type),
+                    view=CreateRoomView(self.manager, room_type),
+                    ephemeral=True,
+                )
         except discord.HTTPException as error:
             print(f"[ERROR] Could not send room confirmation: {error}")
 
