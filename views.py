@@ -1,12 +1,10 @@
-from typing import Optional
-
 import discord
 
 from rooms import ROOM_TYPES, build_confirm_embed, build_panel_embed
 
 
 class RoomPanelView(discord.ui.View):
-    """Persistent main panel: menu chọn loại phòng."""
+    """Persistent main panel. The dropdown is reset after every selection."""
 
     def __init__(self, manager):
         super().__init__(timeout=None)
@@ -36,7 +34,22 @@ class RoomTypeSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         room_type = self.values[0]
-        await interaction.response.send_message(
+
+        # QUAN TRỌNG:
+        # Sửa chính message menu chung bằng interaction.response.edit_message().
+        # Cách này reset dropdown ngay trong message gốc về placeholder
+        # "Chọn loại phòng muốn tạo..." mà không tạo menu/message mới.
+        try:
+            await interaction.response.edit_message(
+                embed=build_panel_embed(),
+                view=RoomPanelView(self.manager),
+            )
+        except discord.HTTPException as error:
+            print(f"[ERROR] Could not reset room panel: {error}")
+            return
+
+        # Sau khi menu đã reset, gửi phần xác nhận riêng cho người vừa chọn.
+        await interaction.followup.send(
             embed=build_confirm_embed(room_type),
             view=CreateRoomView(self.manager, room_type),
             ephemeral=True,
