@@ -35,10 +35,9 @@ class RoomTypeSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction):
         room_type = self.values[0]
 
-        # QUAN TRỌNG:
-        # Sửa chính message menu chung bằng interaction.response.edit_message().
-        # Cách này reset dropdown ngay trong message gốc về placeholder
-        # "Chọn loại phòng muốn tạo..." mà không tạo menu/message mới.
+        # Dùng chính response của interaction để sửa message gốc.
+        # Đây là cách đáng tin cậy nhất để Discord nhận được component mới
+        # và bỏ trạng thái lựa chọn hiện tại khỏi dropdown.
         try:
             await interaction.response.edit_message(
                 embed=build_panel_embed(),
@@ -48,12 +47,15 @@ class RoomTypeSelect(discord.ui.Select):
             print(f"[ERROR] Could not reset room panel: {error}")
             return
 
-        # Sau khi menu đã reset, gửi phần xác nhận riêng cho người vừa chọn.
-        await interaction.followup.send(
-            embed=build_confirm_embed(room_type),
-            view=CreateRoomView(self.manager, room_type),
-            ephemeral=True,
-        )
+        # Sau khi menu chính đã reset, gửi phần xác nhận riêng cho người chọn.
+        try:
+            await interaction.followup.send(
+                embed=build_confirm_embed(room_type),
+                view=CreateRoomView(self.manager, room_type),
+                ephemeral=True,
+            )
+        except discord.HTTPException as error:
+            print(f"[ERROR] Could not send room confirmation: {error}")
 
 
 class CreateRoomView(discord.ui.View):
